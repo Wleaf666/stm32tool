@@ -16,10 +16,25 @@ mod utils;
 
 use crate::cli::Cli;
 use clap::Parser;
+use clap::error::ErrorKind;
+use std::io::{self, IsTerminal, Write};
 use tracing::{Level, debug};
 
 fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        // Released updaters and installers capture stdout and expect the bare tag last.
+        Err(err) if err.kind() == ErrorKind::DisplayVersion && io::stdout().is_terminal() => {
+            writeln!(
+                io::stdout().lock(),
+                "{} {} (wleaf666)",
+                cli::COMMAND_NAME,
+                update::CURRENT_TAG
+            )?;
+            return Ok(());
+        }
+        Err(err) => err.exit(),
+    };
     init_tracing(cli.verbose);
     debug!(?cli, "Parsed CLI arguments");
 

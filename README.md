@@ -95,6 +95,7 @@ stm32tool update --auto-check on      # 重新启用
 stm32tool update --auto-check status  # 查看保存的设置及环境变量覆盖状态
 stm32tool --no-update-check init      # 仅本次关闭，也可放在子命令后
 ```
+`--version` 直接在终端显示时在版本号后追加 `(wleaf666)`；管道和重定向仍输出原格式，便于已发布旧版校验更新文件。
 
 设置环境变量 `STM32TOOL_NO_UPDATE_CHECK=1` 也可关闭自动检查；该变量只要存在就生效，包括空值。自动检查的开关不影响显式 `stm32tool update --check`。`--auto-check` 不能与 `--check` 或 `--yes` 同用，配置命令不联网。
 

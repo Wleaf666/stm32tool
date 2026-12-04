@@ -1,7 +1,9 @@
 use clap::{Parser, Subcommand};
 
+pub(crate) const COMMAND_NAME: &str = "stm32-project-tool";
+
 #[derive(Parser, Debug)]
-#[command(name = "stm32-project-tool")]
+#[command(name = COMMAND_NAME)]
 #[command(about = "STM32 CMake project helper tool", long_about = None)]
 #[command(version = crate::update::CURRENT_TAG)]
 #[command(
