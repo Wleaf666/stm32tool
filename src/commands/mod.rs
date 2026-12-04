@@ -1,6 +1,7 @@
 mod create;
 mod init;
 mod purge;
+mod scaffold;
 
 use crate::cli::Commands;
 
@@ -14,9 +15,5 @@ pub fn run(command: Commands) -> anyhow::Result<()> {
             Some(mode) => crate::update_check::configure(mode),
             None => crate::update::run(args),
         },
-        Commands::CheckUpdate => {
-            crate::update_check::run_worker();
-            Ok(())
-        }
     }
 }

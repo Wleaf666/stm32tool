@@ -22,10 +22,10 @@
 
 #define MEM_DTCMRAM __attribute__((section(".DTCMRAM_Section")))
 #define MEM_RAM_AXI __attribute__((section(".RAM_AXI_Section")))
-#define MEM_RAM_D2  __attribute__((section(".RAM_D2_Section")))
-#define MEM_RAM_D3  __attribute__((section(".RAM_D3_Section")))
+#define MEM_RAM_D2 __attribute__((section(".RAM_D2_Section")))
+#define MEM_RAM_D3 __attribute__((section(".RAM_D3_Section")))
 #define MEM_ITCMRAM __attribute__((section(".ITCMRAM_Section")))
 #define MEM_BKUPRAM __attribute__((section(".BKUPRAM_Section")))
 
-#define MEM_DMA     MEM_RAM_AXI
+#define MEM_DMA MEM_RAM_AXI
 #define MEM_DEFAULT MEM_DTCMRAM

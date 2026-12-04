@@ -32,12 +32,15 @@ struct WindowsCubeMxInstallation {
 }
 
 pub fn generate_code() -> Result<()> {
+    let managed = Path::new(crate::initializers::PROJECT_CMAKE).is_file();
     let board = crate::boards::Board::load()?;
     let ioc_file = find_single_ioc_file().map_err(|error| {
         warn!("{error}");
         error
     })?;
-    warn!("{}", crate::initializers::CXX_STANDARD_WARNING);
+    if !managed {
+        warn!("{}", crate::initializers::CXX_STANDARD_WARNING);
+    }
     debug!(ioc_file = %ioc_file.display(), "Generating code from .ioc file");
     let ioc_file = ioc_file.to_string_lossy().to_string();
     let mut script = String::new();
@@ -48,6 +51,9 @@ pub fn generate_code() -> Result<()> {
     write!(script, "exit")?;
 
     run_script(script)?;
+    if managed {
+        crate::initializers::init_new_project_cmake()?;
+    }
     if let Some(board) = board {
         board.patch_generated_files()?;
     }

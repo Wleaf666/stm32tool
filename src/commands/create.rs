@@ -71,7 +71,7 @@ pub fn run(args: CreateArgs) -> anyhow::Result<()> {
     } else {
         info!("Running init process");
         debug!(?args.init_args, "Forwarding init arguments from create command");
-        super::init::run(args.init_args)?;
+        super::init::run_new(args.init_args, args.vscode)?;
     }
 
     Ok(())

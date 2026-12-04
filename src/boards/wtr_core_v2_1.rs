@@ -7,7 +7,7 @@ use crate::{configs, render::render_file, templates};
 const LINKER_PATH: &str = "STM32H723xx_FLASH.ld";
 const APP_PATH: &str = "UserCode/app.cpp";
 const CMAKE_PATH: &str = "CMakeLists.txt";
-const EXTI_CALLBACK: &str = "extern \"C\" void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)\n{\n    bsp::gpio::DispatchExtiInterrupt(GPIO_Pin);\n}\n";
+const EXTI_CALLBACK: &str = "extern \"C\" void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {\n    bsp::gpio::DispatchExtiInterrupt(GPIO_Pin);\n}\n";
 const LINKER_BLOCK: &str = r#"/* User-owned Ethernet layout: keep OUTSIDE CubeMX's MEMORYMAP section markers. */
 .RxDescripSection 0x24000000 (NOLOAD) :
 {
@@ -124,7 +124,16 @@ fn patch_cmake_source(source: &str) -> Result<String> {
     } else {
         "\n"
     };
-    let block = configs::boards::WTR_CORE_V2_1_ETH_STACK_CMAKE.replace('\n', newline);
+    let template = configs::boards::WTR_CORE_V2_1_ETH_STACK_CMAKE;
+    let mut block = String::with_capacity(template.len());
+    for line in template.split_inclusive('\n') {
+        if let Some(text) = line.strip_suffix('\n') {
+            block.push_str(text.strip_suffix('\r').unwrap_or(text));
+            block.push_str(newline);
+        } else {
+            block.push_str(line);
+        }
+    }
     if source[insertion..].starts_with(&block) {
         return Ok(source.to_owned());
     }

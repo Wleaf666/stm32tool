@@ -3,8 +3,9 @@ use clap::{Parser, Subcommand};
 #[derive(Parser, Debug)]
 #[command(name = "stm32-project-tool")]
 #[command(about = "STM32 CMake project helper tool", long_about = None)]
+#[command(version = crate::update::CURRENT_TAG)]
 #[command(
-    after_help = "项目命令开始时在后台检查更新，结束时提示已获取的新版本；未完成的检查继续后台运行。\n成功检查后 24 小时内不再检查，失败可在下次命令重试；不自动安装。\n永久关闭：stm32tool update --auto-check off"
+    after_help = "项目命令运行前检查 Wleaf666/stm32tool 的最新正式版本（最多等待 3 秒）。\n发现新版本则停止并提示运行 stm32tool update；无法确认时向 stderr 警告并继续。\n永久关闭：stm32tool update --auto-check off"
 )]
 pub struct Cli {
     /// 输出调试信息，包括外部命令的 stdout/stderr
@@ -29,7 +30,7 @@ pub enum Commands {
 
     /// 创建新的 STM32 CMake 项目
     ///
-    /// 默认执行初始化，启用 C++20 并输出兼容性警告；使用 --skip-init 可跳过初始化。
+    /// 默认初始化为 C++23 工程，并生成 Support、AGENTS.md 和项目内 skills；使用 --skip-init 可跳过初始化。
     /// 交互选择 MCU 或 Board 型号；WTR-CoreV2.1 使用内置板级 IOC。
     /// Board 的 Ethernet linker patch 和 CMake 线程栈修正不受 --skip-init 影响。
     Create(CreateArgs),
@@ -41,15 +42,12 @@ pub enum Commands {
 
     /// 使用 STM32CubeMX 生成 CMake 代码
     ///
-    /// 生成时提示 C++20 兼容性；生成后使用 init 应用默认 C++20 配置。
-    /// WTR-CoreV2.1 Board 项目生成后重新应用 Ethernet linker patch 和 CMake 线程栈修正，不执行 init。
+    /// 对新模板工程恢复 C++23、Support 和编译数据库设置；其他工程保留原有生成行为。
+    /// WTR-CoreV2.1 Board 仍重新应用 Ethernet linker patch 和 CMake 线程栈修正。
     Generate,
 
-    /// 更新 stm32tool 到最新版本
+    /// 检查或安装 Wleaf666/stm32tool 的最新正式版本
     Update(UpdateArgs),
-
-    #[command(name = "__check-update", hide = true)]
-    CheckUpdate,
 }
 
 #[derive(Parser, Debug)]
@@ -66,6 +64,10 @@ pub struct CreateArgs {
     /// 创建后跳过初始化
     #[arg(long, conflicts_with = "run_init")]
     pub skip_init: bool,
+
+    /// 写入 VS Code 的 CMake Tools、C/C++ 与格式检查任务配置
+    #[arg(long, conflicts_with = "skip_init")]
+    pub vscode: bool,
 
     /// 使用 init 的参数
     #[command(flatten)]
@@ -101,11 +103,11 @@ pub struct UpdateArgs {
     #[arg(long, default_value_t = false)]
     pub yes: bool,
 
-    /// 只检查是否有新版本，不下载
+    /// 只查询分支仓库的最新正式版本，不下载
     #[arg(long, default_value_t = false)]
     pub check: bool,
 
-    /// 管理自动更新检查（不自动安装）；永久关闭：update --auto-check off
+    /// 管理运行项目命令前的更新检查；永久关闭：update --auto-check off
     #[arg(long, value_enum, conflicts_with_all = ["yes", "check"])]
     pub auto_check: Option<AutoCheckMode>,
 }
@@ -113,6 +115,18 @@ pub struct UpdateArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_build_release_tag_without_running_a_command() {
+        let output = Cli::try_parse_from(["stm32tool", "--version"]).unwrap_err();
+        assert_eq!(output.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert!(
+            output
+                .to_string()
+                .trim()
+                .ends_with(crate::update::CURRENT_TAG)
+        );
+    }
 
     #[test]
     fn parses_verbose_before_subcommand() {

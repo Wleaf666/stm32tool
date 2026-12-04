@@ -6,6 +6,17 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        required: true
+        type: string
+      candidate_artifact:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -24,7 +35,26 @@ jobs:
 
     steps:
       - name: Checkout source
+        if: inputs.candidate == ''
         uses: actions/checkout@v4
+
+      - name: Download merge candidate
+        if: inputs.candidate != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.candidate_artifact }}
+          path: ${{ runner.temp }}/upstream-candidate
+
+      - name: Check out exact merge candidate
+        if: inputs.candidate != ''
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          git init .
+          git fetch --no-tags "$RUNNER_TEMP/upstream-candidate/upstream.bundle" refs/heads/sync-candidate
+          test "$(git rev-parse FETCH_HEAD)" = "$CANDIDATE"
+          git checkout --detach "$CANDIDATE"
 
       #      - name: Install Linux dependencies
       #        if: runner.os == 'Linux'
@@ -40,6 +70,8 @@ jobs:
 
       # ---------- 缓存 Rust ----------
       - name: Cache Rust build
+        # Do not let candidate builds populate the fork's normal CI cache.
+        if: inputs.candidate == ''
         uses: actions/cache@v4
         with:
           path: |
@@ -55,3 +87,7 @@ jobs:
       - name: Build
         run: |
           cargo build -r --target ${{ matrix.platform.target }}
+
+      - name: Test merge candidate
+        if: inputs.candidate != ''
+        run: cargo test --workspace --locked --target ${{ matrix.platform.target }}

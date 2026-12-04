@@ -1,0 +1,25 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "STM32: Check C/C++ formatting",
+            "type": "process",
+            "command": "cmake",
+            "args": ["-P", "${workspaceFolder}/cmake/check-format.cmake"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": {
+                "owner": "clang-format",
+                "source": "clang-format",
+                "fileLocation": ["relative", "${workspaceFolder}"],
+                "pattern": {
+                    "regexp": "^(.+):([0-9]+):([0-9]+): (warning|error): (.+)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "message": 5
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,178 @@
+name: Sync upstream main
+
+# Enable scheduled workflows from the fork's Actions tab. The built-in token
+# needs permission to push a merge commit directly to main; PR, signed-commit,
+# linear-history, and required-check rules can block that push. Resolve rejected
+# pushes manually instead of bypassing protections or using broader credentials.
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORK_URL: https://github.com/Wleaf666/stm32tool.git
+  UPSTREAM_URL: https://github.com/HITSZ-WTRobot/stm32tool.git
+  GIT_CONFIG_GLOBAL: /dev/null
+  GIT_CONFIG_NOSYSTEM: '1'
+  GIT_AUTHOR_NAME: github-actions[bot]
+  GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+  GIT_COMMITTER_NAME: github-actions[bot]
+  GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  prepare:
+    if: github.repository == 'Wleaf666/stm32tool' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.heads.outputs.base }}
+      upstream: ${{ steps.heads.outputs.upstream }}
+      tree: ${{ steps.merge.outputs.tree }}
+      commit: ${{ steps.merge.outputs.commit }}
+      artifact: ${{ steps.bundle.outputs.artifact }}
+    steps:
+      - &fetch_heads
+        name: Fetch fork and upstream main without tags
+        id: heads
+        shell: bash
+        run: |
+          git init --bare --template= "$RUNNER_TEMP/upstream-sync.git"
+          cd "$RUNNER_TEMP/upstream-sync.git"
+          git fetch --no-tags --no-recurse-submodules "$FORK_URL" refs/heads/main
+          base=$(git rev-parse FETCH_HEAD)
+          git fetch --no-tags --no-recurse-submodules "$UPSTREAM_URL" refs/heads/main
+          upstream=$(git rev-parse FETCH_HEAD)
+          printf 'base=%s\nupstream=%s\n' "$base" "$upstream" >> "$GITHUB_OUTPUT"
+
+      - name: Check that this run uses the current fork workflow
+        shell: bash
+        env:
+          BASE: ${{ steps.heads.outputs.base }}
+        run: |
+          if [[ "$BASE" != "$GITHUB_SHA" ]]; then
+            echo '::error::Fork main changed after dispatch. Start a new sync run on main.'
+            exit 1
+          fi
+
+      - &build_candidate
+        name: Compute reproducible merge without checking out source
+        id: merge
+        shell: bash
+        env:
+          BASE: ${{ steps.heads.outputs.base }}
+          UPSTREAM: ${{ steps.heads.outputs.upstream }}
+        run: |
+          cd "$RUNNER_TEMP/upstream-sync.git"
+          if git merge-base --is-ancestor "$UPSTREAM" "$BASE"; then
+            echo 'Upstream main is already integrated.'
+            exit 0
+          fi
+          if ! tree=$(git merge-tree --write-tree "$BASE" "$UPSTREAM"); then
+            echo '::error::Upstream main did not merge cleanly. Resolve the merge manually; main was not changed.'
+            exit 1
+          fi
+          # Fixed metadata from the upstream parent makes the tested commit reproducible.
+          timestamp=$(git show -s --format=%ct "$UPSTREAM")
+          export GIT_AUTHOR_DATE="@$timestamp +0000" GIT_COMMITTER_DATE="@$timestamp +0000"
+          commit=$(git commit-tree "$tree" -p "$BASE" -p "$UPSTREAM" -m 'Merge upstream main')
+          printf 'tree=%s\ncommit=%s\n' "$tree" "$commit" >> "$GITHUB_OUTPUT"
+          printf 'Candidate %s: fork %s, upstream %s, tree %s\n' "$commit" "$BASE" "$UPSTREAM" "$tree"
+
+      - name: Bundle exact candidate for the read-only checks
+        id: bundle
+        if: steps.merge.outputs.commit != ''
+        shell: bash
+        env:
+          CANDIDATE: ${{ steps.merge.outputs.commit }}
+        run: |
+          cd "$RUNNER_TEMP/upstream-sync.git"
+          git update-ref refs/heads/sync-candidate "$CANDIDATE"
+          git bundle create "$RUNNER_TEMP/upstream.bundle" refs/heads/sync-candidate
+          printf 'artifact=upstream-candidate-%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload candidate bundle
+        if: steps.merge.outputs.commit != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: ${{ runner.temp }}/upstream.bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.commit != ''
+    uses: ./.github/workflows/build-check.yml
+    with:
+      candidate: ${{ needs.prepare.outputs.commit }}
+      candidate_artifact: ${{ needs.prepare.outputs.artifact }}
+
+  apply:
+    needs: [prepare, test]
+    if: needs.test.result == 'success' && needs.prepare.outputs.commit != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # No checkout, artifacts, caches, or candidate code in this write-token job.
+      - *fetch_heads
+
+      - name: Reject a stale candidate
+        shell: bash
+        env:
+          BASE: ${{ steps.heads.outputs.base }}
+          UPSTREAM: ${{ steps.heads.outputs.upstream }}
+          EXPECTED_BASE: ${{ needs.prepare.outputs.base }}
+          EXPECTED_UPSTREAM: ${{ needs.prepare.outputs.upstream }}
+        run: |
+          if [[ "$BASE" != "$EXPECTED_BASE" || "$UPSTREAM" != "$EXPECTED_UPSTREAM" ]]; then
+            echo '::error::Fork or upstream main moved during checks. Start a new sync run on main.'
+            exit 1
+          fi
+
+      - *build_candidate
+
+      - name: Push only the tested fast-forward to fork main
+        shell: bash
+        env:
+          TESTED_TREE: ${{ needs.prepare.outputs.tree }}
+          TESTED_COMMIT: ${{ needs.prepare.outputs.commit }}
+          REBUILT_TREE: ${{ steps.merge.outputs.tree }}
+          REBUILT_COMMIT: ${{ steps.merge.outputs.commit }}
+          EXPECTED_BASE: ${{ needs.prepare.outputs.base }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$REBUILT_TREE" != "$TESTED_TREE" || "$REBUILT_COMMIT" != "$TESTED_COMMIT" ]]; then
+            echo '::error::Rebuilt merge does not match the tested candidate. Main was not changed.'
+            exit 1
+          fi
+          cd "$RUNNER_TEMP/upstream-sync.git"
+          git merge-base --is-ancestor "$EXPECTED_BASE" "$TESTED_COMMIT"
+
+          # Compare against the ref advertised to this push, not just the earlier
+          # fetch. Git's receive side rejects changes after that advertisement.
+          hooks=$(mktemp -d)
+          cat > "$hooks/pre-push" <<'HOOK'
+          #!/bin/sh
+          if read -r local_ref new remote_ref old &&
+             [ "$new" = "$TESTED_COMMIT" ] && [ "$remote_ref" = refs/heads/main ] &&
+             [ "$old" = "$EXPECTED_BASE" ] && ! read -r extra; then
+            exit 0
+          fi
+          echo 'Fork main no longer matches the tested base; refusing to push.' >&2
+          exit 1
+          HOOK
+          chmod +x "$hooks/pre-push"
+
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          # Push only the branch (never tags). GITHUB_TOKEN pushes do not trigger another CI run.
+          git -c "core.hooksPath=$hooks" -c push.followTags=false -c http.followRedirects=false \
+            -c "http.${FORK_URL}.extraheader=Authorization: Basic $auth" \
+            push "$FORK_URL" "$TESTED_COMMIT:refs/heads/main"

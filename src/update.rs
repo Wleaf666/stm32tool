@@ -1,34 +1,77 @@
 use crate::cli::UpdateArgs;
 use anyhow::{Context, anyhow, bail};
 use dialoguer::Confirm;
-use semver::Version;
+use semver::{BuildMetadata, Prerelease, Version};
 use serde::{Deserialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 use tracing::{debug, info, warn};
 
-const RELEASE_API_URL: &str =
-    "https://api.github.com/repos/HITSZ-WTRobot/stm32tool/releases/latest";
-const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const RELEASE_API_URL: &str = "https://api.github.com/repos/Wleaf666/stm32tool/releases/latest";
+const RELEASE_DOWNLOAD_URL: &str = "https://github.com/Wleaf666/stm32tool/releases/download";
+pub(crate) const CURRENT_TAG: &str = match option_env!("STM32TOOL_RELEASE_TAG") {
+    Some(tag) => tag,
+    None => concat!("v", env!("CARGO_PKG_VERSION")),
+};
 const DOWNLOAD_CHUNK_SIZE: usize = 64 * 1024;
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
-#[derive(Debug, Deserialize)]
-struct Release {
-    tag_name: String,
-    assets: Vec<ReleaseAsset>,
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct ReleaseVersion {
+    base: Version,
+    fix: Option<u64>,
+}
+
+impl ReleaseVersion {
+    pub(crate) fn parse(tag: &str) -> anyhow::Result<Self> {
+        let parse = || {
+            let tag = tag.strip_prefix('v')?;
+            let (base, fix) = match tag.split_once("-fix") {
+                Some((base, fix)) if fix.bytes().all(|byte| byte.is_ascii_digit()) => {
+                    (base, Some(fix.parse::<u64>().ok()?))
+                }
+                Some(_) => return None,
+                None => (tag, None),
+            };
+            let base = Version::parse(base).ok()?;
+            (base.pre == Prerelease::EMPTY && base.build == BuildMetadata::EMPTY)
+                .then_some(Self { base, fix })
+        };
+        parse().with_context(|| format!("Unsupported release tag {tag:?}; expected vX.Y.Z[-fixN]"))
+    }
+}
+
+impl fmt::Display for ReleaseVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "v{}", self.base)?;
+        if let Some(fix) = self.fix {
+            write!(f, "-fix{fix}")?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
-struct ReleaseVersion {
+struct Release<A> {
     tag_name: String,
     draft: bool,
     prerelease: bool,
+    assets: A,
+}
+
+impl<A> Release<A> {
+    fn version(&self) -> anyhow::Result<ReleaseVersion> {
+        if self.draft || self.prerelease {
+            bail!("Latest release is not a formal published release");
+        }
+        ReleaseVersion::parse(&self.tag_name)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -41,24 +84,18 @@ struct ReleaseAsset {
 pub fn run(args: UpdateArgs) -> anyhow::Result<()> {
     debug!(?args, "Running update command");
 
-    let release = fetch_latest_release()?;
-    let latest = parse_tag_version(&release.tag_name)?;
-    let current = Version::parse(CURRENT_VERSION)
-        .with_context(|| format!("Invalid built-in version {CURRENT_VERSION}"))?;
-    debug!(current = %current, latest = %latest, "Resolved local and remote versions");
-
-    if latest <= current {
-        info!(
-            "stm32tool is up to date (v{current}); latest release is {}",
-            release.tag_name
-        );
+    info!("Checking the latest stm32tool release from Wleaf666/stm32tool");
+    let current = ReleaseVersion::parse(CURRENT_TAG)?;
+    if args.check {
+        report_latest(
+            &current,
+            &latest_release::<serde::de::IgnoredAny>(DOWNLOAD_TIMEOUT)?,
+        )?;
         return Ok(());
     }
 
-    info!("New version available: v{current} -> {}", release.tag_name);
-
-    if args.check {
-        debug!("Check-only run; skipping download");
+    let release = latest_release::<Vec<ReleaseAsset>>(DOWNLOAD_TIMEOUT)?;
+    if !report_latest(&current, &release)? {
         return Ok(());
     }
 
@@ -91,21 +128,28 @@ pub fn run(args: UpdateArgs) -> anyhow::Result<()> {
         );
     }
 
-    let exe_name = exe
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let temp = exe.with_file_name(format!("{exe_name}.new"));
+    let temp = exe.with_file_name(format!(
+        ".stm32tool-{:016x}.new{}",
+        rand::random::<u64>(),
+        std::env::consts::EXE_SUFFIX
+    ));
+    let file = fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .with_context(|| format!("Failed to create {}", temp.display()))?;
 
     info!("Downloading {}", asset.name);
-    if let Err(error) = download_asset(asset, &temp, &expected_digest) {
+    let result = (|| {
+        download_asset(asset, &temp, file, &expected_digest)?;
+        verify_binary_tag(&temp, &release.tag_name)?;
+        debug!(temp = %temp.display(), "Downloaded and verified release asset");
+        replace_binary(&temp, &exe)
+    })();
+    if let Err(error) = result {
         let _ = fs::remove_file(&temp);
         return Err(error);
     }
-    debug!(temp = %temp.display(), "Downloaded and verified release asset");
-
-    replace_binary(&temp, &exe)?;
 
     info!("Updated stm32tool to {}", release.tag_name);
     warn!("Restart any shell or IDE that has the old binary cached in `PATH`.");
@@ -113,46 +157,72 @@ pub fn run(args: UpdateArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Queries the GitHub API for the newest release of this repository.
-fn fetch_latest_release() -> anyhow::Result<Release> {
-    info!("Checking the latest stm32tool release");
-    fetch_release(DOWNLOAD_TIMEOUT)
-}
-
-/// Automatic checks only need version metadata, not download assets.
-pub(crate) fn latest_stable_version(timeout: Duration) -> anyhow::Result<Version> {
-    stable_version(fetch_release(timeout)?)
-}
-
-fn stable_version(release: ReleaseVersion) -> anyhow::Result<Version> {
-    let version = parse_tag_version(&release.tag_name)?;
-    if release.draft || release.prerelease || !version.pre.is_empty() {
-        bail!("Latest release is not a stable published version");
+fn report_latest<A>(current: &ReleaseVersion, release: &Release<A>) -> anyhow::Result<bool> {
+    let latest = release.version()?;
+    debug!(%current, %latest, "Resolved local and remote versions");
+    if latest > *current {
+        info!(
+            "New version available: {CURRENT_TAG} -> {}",
+            release.tag_name
+        );
+        Ok(true)
+    } else {
+        info!(
+            "stm32tool is up to date ({CURRENT_TAG}); latest release is {}",
+            release.tag_name
+        );
+        Ok(false)
     }
-    Ok(version)
 }
 
-fn fetch_release<T: DeserializeOwned>(timeout: Duration) -> anyhow::Result<T> {
-    let mut response = http_agent(timeout)
+/// Automatic checks and `update --check` do not need to allocate download asset metadata.
+pub(crate) fn latest_version(timeout: Duration) -> anyhow::Result<ReleaseVersion> {
+    latest_release::<serde::de::IgnoredAny>(timeout)?.version()
+}
+
+fn latest_release<A: DeserializeOwned>(timeout: Duration) -> anyhow::Result<Release<A>> {
+    let mut response = http_agent(timeout, 0)
         .get(RELEASE_API_URL)
         .header("Accept", "application/vnd.github+json")
         .call()
         .with_context(|| format!("Failed to query {RELEASE_API_URL}"))?;
+    if !response.status().is_success() {
+        bail!(
+            "Unexpected status {} from {RELEASE_API_URL}",
+            response.status()
+        );
+    }
+    serde_json::from_reader(response.body_mut().as_reader())
+        .context("Failed to read the GitHub release response")
+}
 
-    let body = response
-        .body_mut()
-        .read_to_string()
-        .context("Failed to read the GitHub release response")?;
-    // Deserializing only the requested fields avoids allocating asset metadata for checks.
+/// Verify the digest before running this probe, and the tag before replacing the installed binary.
+fn verify_binary_tag(temp: &Path, tag: &str) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
 
-    serde_json::from_str(&body).context("Failed to parse the GitHub release response")
+        fs::set_permissions(temp, fs::Permissions::from_mode(0o755))
+            .with_context(|| format!("Failed to mark {} executable", temp.display()))?;
+    }
+
+    let output = Command::new(temp)
+        .arg("--version")
+        .output()
+        .context("Failed to read the downloaded stm32tool version")?;
+    let reported = std::str::from_utf8(&output.stdout)?.trim();
+    if !output.status.success() || reported.split_whitespace().last() != Some(tag) {
+        bail!("Downloaded stm32tool did not report release {tag} (reported {reported:?})");
+    }
+    Ok(())
 }
 
 /// GitHub requires a `User-Agent`; callers bound the complete request separately.
-fn http_agent(timeout: Duration) -> ureq::Agent {
+fn http_agent(timeout: Duration, max_redirects: u32) -> ureq::Agent {
     ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
             .user_agent(concat!("stm32tool/", env!("CARGO_PKG_VERSION")))
+            .max_redirects(max_redirects)
             .timeout_global(Some(timeout))
             .build(),
     )
@@ -162,15 +232,14 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
 fn download_asset(
     asset: &ReleaseAsset,
     target: &Path,
+    mut file: fs::File,
     expected_digest: &str,
 ) -> anyhow::Result<()> {
-    let mut response = http_agent(DOWNLOAD_TIMEOUT)
+    let mut response = http_agent(DOWNLOAD_TIMEOUT, 5)
         .get(&asset.browser_download_url)
         .call()
         .with_context(|| format!("Failed to download {}", asset.browser_download_url))?;
 
-    let mut file = fs::File::create(target)
-        .with_context(|| format!("Failed to create {}", target.display()))?;
     let mut reader = response.body_mut().as_reader();
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; DOWNLOAD_CHUNK_SIZE];
@@ -203,7 +272,7 @@ fn download_asset(
 }
 
 /// Picks the asset published for the current platform.
-fn select_asset(release: &Release) -> anyhow::Result<&ReleaseAsset> {
+fn select_asset(release: &Release<Vec<ReleaseAsset>>) -> anyhow::Result<&ReleaseAsset> {
     let expected = asset_name(std::env::consts::OS, &release.tag_name).ok_or_else(|| {
         anyhow!(
             "No release asset is published for {}; update this platform manually",
@@ -212,7 +281,7 @@ fn select_asset(release: &Release) -> anyhow::Result<&ReleaseAsset> {
     })?;
     debug!(expected, "Looking for the platform release asset");
 
-    release
+    let asset = release
         .assets
         .iter()
         .find(|asset| asset.name == expected)
@@ -227,7 +296,12 @@ fn select_asset(release: &Release) -> anyhow::Result<&ReleaseAsset> {
                 "Release {} does not contain {expected}; available assets: {available}",
                 release.tag_name
             )
-        })
+        })?;
+    let expected_url = format!("{RELEASE_DOWNLOAD_URL}/{}/{expected}", release.tag_name);
+    if asset.browser_download_url != expected_url {
+        bail!("Release asset {expected} does not have the expected fork download URL");
+    }
+    Ok(asset)
 }
 
 /// Only the platforms that `.github/workflows/publish.yml` builds have assets.
@@ -237,11 +311,6 @@ fn asset_name(os: &str, tag: &str) -> Option<String> {
         "linux" => Some(format!("stm32tool-linux-{tag}")),
         _ => None,
     }
-}
-
-fn parse_tag_version(tag: &str) -> anyhow::Result<Version> {
-    let version = tag.trim_start_matches(['v', 'V']);
-    Version::parse(version).with_context(|| format!("Unsupported release tag {tag}"))
 }
 
 /// Refuses to install an asset whose digest GitHub does not report.
@@ -280,10 +349,6 @@ fn is_dev_build_path(exe: &Path) -> bool {
 fn replace_binary(temp: &Path, exe: &Path) -> anyhow::Result<()> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-
-        fs::set_permissions(temp, fs::Permissions::from_mode(0o755))
-            .with_context(|| format!("Failed to mark {} executable", temp.display()))?;
         fs::rename(temp, exe).with_context(|| format!("Failed to replace {}", exe.display()))?;
         Ok(())
     }
@@ -324,10 +389,10 @@ fn replace_binary(temp: &Path, exe: &Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ReleaseVersion, asset_name, is_dev_build_path, parse_sha256_digest, parse_tag_version,
-        stable_version,
+        Release, ReleaseAsset, ReleaseVersion, asset_name, is_dev_build_path, parse_sha256_digest,
+        select_asset,
     };
-    use semver::Version;
+    use serde::de::IgnoredAny;
     use std::path::Path;
 
     #[test]
@@ -344,44 +409,57 @@ mod tests {
     }
 
     #[test]
-    fn parses_prefixed_release_tags() {
-        assert_eq!(parse_tag_version("v0.4.0").unwrap(), Version::new(0, 4, 0));
-        assert_eq!(parse_tag_version("V1.2.3").unwrap(), Version::new(1, 2, 3));
-        assert!(parse_tag_version("nightly").is_err());
-    }
-
-    #[test]
-    fn orders_fix_releases_below_their_base_version() {
-        assert!(parse_tag_version("v0.3.1").unwrap() > Version::new(0, 3, 0));
-        assert!(parse_tag_version("v0.3.0-fix1").unwrap() < Version::new(0, 3, 0));
-    }
-
-    #[test]
-    fn automatic_checks_reject_unpublished_and_prerelease_versions() {
+    fn explicit_update_requires_a_formal_release_tag() {
         for (tag, draft, prerelease) in [
             ("v1.2.3", true, false),
             ("v1.2.3", false, true),
             ("v1.2.3-rc.1", false, false),
+            ("v1.2.3+build", false, false),
             ("nightly", false, false),
         ] {
-            assert!(
-                stable_version(ReleaseVersion {
-                    tag_name: tag.to_owned(),
-                    draft,
-                    prerelease,
-                })
-                .is_err()
-            );
+            let release = Release {
+                tag_name: tag.into(),
+                draft,
+                prerelease,
+                assets: IgnoredAny,
+            };
+            assert!(release.version().is_err());
         }
+        let release: Release<IgnoredAny> = serde_json::from_str(
+            r#"{"tag_name":"v1.2.3-fix10","draft":false,"prerelease":false,"assets":[]}"#,
+        )
+        .unwrap();
         assert_eq!(
-            stable_version(ReleaseVersion {
-                tag_name: "v1.2.3".to_owned(),
-                draft: false,
-                prerelease: false,
-            })
-            .unwrap(),
-            Version::new(1, 2, 3)
+            release.version().unwrap(),
+            ReleaseVersion::parse("v1.2.3-fix10").unwrap()
         );
+    }
+
+    #[test]
+    fn exact_platform_name_and_fork_download_url_are_required() {
+        let tag = "v0.7.1-fix10";
+        let Some(name) = asset_name(std::env::consts::OS, tag) else {
+            return;
+        };
+        let mut release = Release {
+            tag_name: tag.into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![ReleaseAsset {
+                browser_download_url: format!(
+                    "https://github.com/HITSZ-WTRobot/stm32tool/releases/download/{tag}/{name}"
+                ),
+                name: name.clone(),
+                digest: None,
+            }],
+        };
+        assert!(select_asset(&release).is_err());
+        let asset = &mut release.assets[0];
+        asset.browser_download_url =
+            format!("https://github.com/Wleaf666/stm32tool/releases/download/{tag}/{name}");
+        assert!(select_asset(&release).is_ok());
+        release.assets[0].name.push_str(".zip");
+        assert!(select_asset(&release).is_err());
     }
 
     #[test]

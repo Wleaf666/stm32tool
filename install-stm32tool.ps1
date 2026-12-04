@@ -54,25 +54,30 @@ if (-not $validCubeMX) {
 # Step 2: Fetch Latest Release Info from GitHub
 # ------------------------------------------------------------
 Write-Host "`n>>> Step 2: Fetching latest release info from GitHub..." -ForegroundColor Cyan
-$apiUrl = "https://api.github.com/repos/HITSZ-WTRobot/stm32tool/releases/latest"
+$repo = "Wleaf666/stm32tool"
+$apiUrl = "https://api.github.com/repos/$repo/releases/latest"
 $headers = @{
     "User-Agent" = "PowerShell"
     "Accept"     = "application/vnd.github+json"
 }
 
 try {
-    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -ErrorAction Stop
+    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers -MaximumRedirection 0 -ErrorAction Stop
 } catch {
     Write-Host "Error: Failed to connect to GitHub API. Please check your internet connection." -ForegroundColor Red
     exit 1
 }
 
 $version = $release.tag_name
+if ($release.draft -or $release.prerelease -or $version -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-fix[0-9]+)?\z') {
+    Write-Host "Error: GitHub did not return a formal $repo release." -ForegroundColor Red
+    exit 1
+}
 $assetName = "stm32tool-windows-$version.exe"
-$asset = $release.assets | Where-Object { $_.name -eq $assetName }
-
-if (-not $asset) {
-    Write-Host "Error: Could not find the required asset: $assetName" -ForegroundColor Red
+$downloadUrl = "https://github.com/$repo/releases/download/$version/$assetName"
+$asset = $release.assets | Where-Object { $_.name -ceq $assetName }
+if (-not $asset -or $asset.browser_download_url -cne $downloadUrl -or $asset.digest -cnotmatch '\Asha256:[0-9a-fA-F]{64}\z') {
+    Write-Host "Error: Could not verify the required release asset: $assetName" -ForegroundColor Red
     exit 1
 }
 
@@ -88,12 +93,22 @@ if (-not (Test-Path $installDir)) {
 
 Write-Host ">>> Step 3: Downloading $assetName..." -ForegroundColor Cyan
 
-# Start download with Progress Bar
+$tempExe = Join-Path $installDir "stm32tool-$([guid]::NewGuid()).exe"
 try {
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $exePath -UserAgent "PowerShell"
+    Invoke-WebRequest -Uri $downloadUrl -OutFile $tempExe -UserAgent "PowerShell" -UseBasicParsing -ErrorAction Stop
+    if ((Get-FileHash -LiteralPath $tempExe -Algorithm SHA256 -ErrorAction Stop).Hash -ne $asset.digest.Substring(7)) {
+        throw "SHA256 checksum mismatch for $assetName"
+    }
+    $reported = & $tempExe --version
+    if ($LASTEXITCODE -ne 0 -or ($reported -split '\s+')[-1] -cne $version) {
+        throw "Downloaded binary did not report release $version"
+    }
+    Move-Item -LiteralPath $tempExe -Destination $exePath -Force -ErrorAction Stop
 } catch {
-    Write-Host "Error: Download failed." -ForegroundColor Red
+    Write-Host "Error: Installation failed. $_" -ForegroundColor Red
     exit 1
+} finally {
+    Remove-Item -LiteralPath $tempExe -ErrorAction SilentlyContinue
 }
 
 # ------------------------------------------------------------

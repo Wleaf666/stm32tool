@@ -4,13 +4,13 @@ on:
   push:
     tags:
       - 'v*.*.*'
-    branches: [ ]
   workflow_dispatch:
 
 jobs:
-  publish-tauri:
+  build:
+    if: github.repository == 'Wleaf666/stm32tool' && github.ref_type == 'tag'
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -22,17 +22,19 @@ jobs:
             target: x86_64-unknown-linux-gnu
 
     runs-on: ${{ matrix.platform }}
+    env:
+      STM32TOOL_RELEASE_TAG: ${{ github.ref_name }}
 
     steps:
       - uses: actions/checkout@v4
 
-      #      - name: Install Linux dependencies
-      #        if: runner.os == 'Linux'
-      #        run: |
-      #          sudo apt-get update
-      #          sudo apt-get install -y \
-      #            libglib2.0-dev pkg-config libgtk-3-dev javascriptcoregtk-4.1 \
-      #            libsoup-3.0 webkit2gtk-4.1
+      - name: Validate release tag
+        shell: bash
+        run: |
+          if [[ ! "$STM32TOOL_RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-fix[0-9]+)?$ ]]; then
+            echo 'Expected a release tag of the form vX.Y.Z[-fixN]' >&2
+            exit 1
+          fi
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -48,26 +50,29 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
 
-
-      # ---------- 构建 Tauri ----------
-      - name: Build app
-        run: |
-          cargo build -r --target ${{ matrix.target }}
+      - name: Build stm32tool
+        run: cargo build --release --locked --target ${{ matrix.target }}
 
       # ---------- 打包 artifacts ----------
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
-          VERSION=${GITHUB_REF_NAME}
+          VERSION="$STM32TOOL_RELEASE_TAG"
+          ACTUAL=$(target/${{ matrix.target }}/release/stm32tool --version)
+          test "${ACTUAL##* }" = "$VERSION"
           mkdir -p artifacts
-          cp target/${{ matrix.target }}/release/stm32tool artifacts/stm32tool-linux-${VERSION}
+          cp target/${{ matrix.target }}/release/stm32tool "artifacts/stm32tool-linux-${VERSION}"
 
       - name: Package Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $VERSION = "${{ github.ref_name }}"
-          
+          $VERSION = $env:STM32TOOL_RELEASE_TAG
+          $actual = & "target/${{ matrix.target }}/release/stm32tool.exe" --version
+          if ($LASTEXITCODE -ne 0 -or ($actual -split '\s+')[-1] -cne $VERSION) {
+            throw "Binary did not report release $VERSION"
+          }
+
           # create artifacts folder
           $artifacts = "artifacts"
           New-Item -ItemType Directory -Force -Path $artifacts
@@ -76,11 +81,27 @@ jobs:
           $EXE_NAME = "stm32tool-windows-$VERSION.exe"
           Copy-Item -Path "target/${{ matrix.target }}/release/stm32tool.exe" -Destination "$artifacts/$EXE_NAME" -Force
 
-      # ---------- 上传 Release ----------
-      - name: Upload Release Assets
-        uses: softprops/action-gh-release@v1
+      - name: Upload platform binary
+        uses: actions/upload-artifact@v4
         with:
-          files: artifacts/*
-          generate_release_notes: true
+          name: stm32tool-${{ matrix.target }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stm32tool-*
+          merge-multiple: true
+          path: artifacts
+
+      - name: Publish formal release with both platform binaries
+        run: gh release create "$GITHUB_REF_NAME" artifacts/* --verify-tag --generate-notes --latest
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

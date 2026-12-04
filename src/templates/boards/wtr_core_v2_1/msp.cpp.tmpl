@@ -5,8 +5,7 @@
 
 // Strong override of the weak HAL_ETH_MspInit/HAL_ETH_MspDeInit symbols
 // (Drivers/STM32H7xx_HAL_Driver/Src/stm32h7xx_hal_eth.c).
-extern "C" void HAL_ETH_MspInit(ETH_HandleTypeDef* handle)
-\{
+extern "C" void HAL_ETH_MspInit(ETH_HandleTypeDef* handle) \{
     if (handle->Instance != ETH)
         return;
 
@@ -18,9 +17,9 @@ extern "C" void HAL_ETH_MspInit(ETH_HandleTypeDef* handle)
     __HAL_RCC_ETH1RX_CLK_ENABLE();
 
     GPIO_InitTypeDef pins\{};
-    pins.Mode      = GPIO_MODE_AF_PP;
-    pins.Pull      = GPIO_NOPULL;
-    pins.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    pins.Mode = GPIO_MODE_AF_PP;
+    pins.Pull = GPIO_NOPULL;
+    pins.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     pins.Alternate = GPIO_AF11_ETH;
 
     // REF_CLK, MDIO, CRS_DV; MDIO requires the board's external pull-up.
@@ -38,8 +37,7 @@ extern "C" void HAL_ETH_MspInit(ETH_HandleTypeDef* handle)
     HAL_NVIC_EnableIRQ(ETH_IRQn);
 }
 
-extern "C" void HAL_ETH_MspDeInit(ETH_HandleTypeDef* handle)
-\{
+extern "C" void HAL_ETH_MspDeInit(ETH_HandleTypeDef* handle) \{
     if (handle->Instance != ETH)
         return;
 

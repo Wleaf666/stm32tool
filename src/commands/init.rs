@@ -1,3 +1,4 @@
+use super::scaffold;
 use crate::boards::Board;
 use crate::cli::InitArgs;
 use crate::cpkg;
@@ -9,6 +10,7 @@ use crate::utils::{command_status, find_single_ioc_file, get_author};
 use anyhow::Context as _;
 use chrono::Local;
 use serde::Serialize;
+use std::path::Path;
 use std::{fs, process::Command};
 use tracing::{debug, error, info};
 
@@ -21,7 +23,20 @@ struct InitContext {
 
 const USER_CODE_DIRECTORIES: [&str; 1] = ["UserCode"];
 
+enum Profile {
+    Existing,
+    New { vscode: bool },
+}
+
 pub fn run(args: InitArgs) -> anyhow::Result<()> {
+    initialize(args, Profile::Existing)
+}
+
+pub(super) fn run_new(args: InitArgs, vscode: bool) -> anyhow::Result<()> {
+    initialize(args, Profile::New { vscode })
+}
+
+fn initialize(args: InitArgs, profile: Profile) -> anyhow::Result<()> {
     debug!(?args, "Running init command");
     let board = Board::load()?;
     let ctx = init_context();
@@ -30,10 +45,16 @@ pub fn run(args: InitArgs) -> anyhow::Result<()> {
     init_git_repository();
     info!("Generating .gitignore file...");
     generate_gitignore(None, args.force)?;
+    let managed = Path::new(initializers::PROJECT_CMAKE).is_file();
 
     if !args.skip_generate_clang_format {
         info!("Generating .clang-format file");
-        render_file(".clang-format", templates::CLANG_FORMAT, &ctx, args.force)?;
+        let format = if managed || matches!(&profile, Profile::New { .. }) {
+            scaffold::CLANG_FORMAT
+        } else {
+            templates::CLANG_FORMAT
+        };
+        render_file(".clang-format", format, &ctx, args.force)?;
     }
 
     if !args.skip_generate_user_code {
@@ -43,7 +64,14 @@ pub fn run(args: InitArgs) -> anyhow::Result<()> {
         }
     }
 
-    initializers::init_cmake()?;
+    match profile {
+        Profile::Existing if managed => initializers::init_new_project_cmake()?,
+        Profile::Existing => initializers::init_cmake()?,
+        Profile::New { vscode } => {
+            scaffold::write(vscode, !args.skip_generate_clang_format)?;
+            initializers::init_new_project_cmake()?;
+        }
+    }
     if let Some(board) = board {
         board.patch_generated_files()?;
     }
