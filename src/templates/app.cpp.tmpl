@@ -1,5 +1,32 @@
 #include "cmsis_os2.h"
 
+#ifdef STM32TOOL_STACK_OVERFLOW_HANDLER
+#include "FreeRTOS.h"
+#include "main.h"
+#include "task.h"
+
+struct StackOverflowRecord \{
+    TaskHandle_t task;
+    const char* task_name;
+};
+
+extern "C" \{
+// Debugger-readable even in an optimized build. Do not dereference a corrupted TCB here.
+volatile StackOverflowRecord stack_overflow_record\{};
+}
+
+extern "C" [[noreturn]] void __wrap_vApplicationStackOverflowHook(
+    TaskHandle_t task, char* task_name) \{
+    __disable_irq();
+    stack_overflow_record.task = task;
+    stack_overflow_record.task_name = task_name;
+
+    for (;;) \{
+        __NOP();
+    }
+}
+#endif
+
 extern "C" void Init(void* argument) \{
     /* 初始化代码 */
 

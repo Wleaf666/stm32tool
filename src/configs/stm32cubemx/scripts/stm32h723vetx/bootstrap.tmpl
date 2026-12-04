@@ -9,7 +9,8 @@ SetCopyLibrary "copy only"
 # 配置 FreeRTOS
 set mode FreeRTOS CMSIS_V2
 set ip parameters FreeRTOS configENABLE_FPU 1
-set ip parameters FreeRTOS Tasks01 "defaultTask,16,128,StartDefaultTask,As weak,NULL,Dynamic,NULL,NULL;init,55,128,Init,As external,NULL,Dynamic,NULL,NULL"
+set ip parameters FreeRTOS configCHECK_FOR_STACK_OVERFLOW 2
+set ip parameters FreeRTOS Tasks01 "defaultTask,16,128,StartDefaultTask,As weak,NULL,Dynamic,NULL,NULL;init,55,512,Init,As external,NULL,Dynamic,NULL,NULL"
 # 开启 CPU 缓存
 set ip parameters CORTEX_M7 CPU_ICache Enabled
 set ip parameters CORTEX_M7 CPU_DCache Enabled

@@ -12,6 +12,7 @@
 ## Create A New Project
 
 - Use `stm32tool create <PROJECT_NAME>` in a new directory, then choose a preset or `WTR-CoreV2.1 (Board)`. The project uses C++23, a pinned `Support/` submodule, and local `AGENTS.md`, `.agents/skills/`, and `.clang-format`.
+- Check the `.ioc` when inspecting FreeRTOS defaults: all new presets set the `init` task to 512 words (2 KiB) and `CHECK_FOR_STACK_OVERFLOW` to Option2. CubeMX regeneration preserves these inputs. The default `UserCode/app.cpp` records a detected overflow and stops; it is omitted when initialization or UserCode generation is skipped.
 - Add `--vscode` to generate shared CMake Tools / C/C++ settings and a formatting check task when formatting is enabled. Configure the selected CMake preset; install `clang-format` on `PATH` for the task.
 - Add `--skip-init` to omit the new template and dependency initialization. Board creation still renames the two project name fields in its embedded `.ioc`, writes `stm32tool.toml`, and applies the Board linker and CMake stack patches.
 - `--run-init` still parses for backward compatibility but only logs a warning that initialization already runs by default.

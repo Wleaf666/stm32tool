@@ -19,6 +19,8 @@ pub mod cubemx_scripts {
     pub mod stm32g474cbtx {
         pub const BOOTSTRAP: &str =
             include_str!("configs/stm32cubemx/scripts/stm32g474cbtx/bootstrap.tmpl");
+        pub const GENERATE: &str =
+            include_str!("configs/stm32cubemx/scripts/stm32g474cbtx/generate.tmpl");
     }
 
     pub mod stm32h723vetx {

@@ -11,6 +11,8 @@ impl STM32ProjectCreator for STM32G474CBTx {
 
     fn run(&self, ctx: &CreateContext<'_>) -> anyhow::Result<()> {
         debug!(?ctx, "Running STM32G474CBTx project creator");
-        run_rendered_script("bootstrap", cubemx_scripts::stm32g474cbtx::BOOTSTRAP, ctx)
+        run_rendered_script("bootstrap", cubemx_scripts::stm32g474cbtx::BOOTSTRAP, ctx)?;
+        // A fresh CubeMX session loads the full task list saved in the IOC.
+        run_rendered_script("generate", cubemx_scripts::stm32g474cbtx::GENERATE, ctx)
     }
 }

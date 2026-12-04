@@ -20,6 +20,8 @@
 - 工程根写入 `AGENTS.md`、`.agents/skills/`（Matt Pocock v1.3.2，`58af1d77d729`）及接近 rustfmt 的 `.clang-format`；skills 不安装到全局。`--skip-generate-clang-format` 不写格式配置。
 - 已有工程不会因工具升级而迁移。未采用新模板的项目保留直接 `init` 的上游 C++20 默认行为。新模板工程由 `cmake/stm32tool-project.cmake` 标记；`generate` 恢复其通用 CMake 接入，并照旧恢复适用的板级补丁，不拉取依赖或重写 `UserCode/`。
 - `UserCode/` 默认生成 `app.cpp`；仅当项目唯一 `.ioc` 文件声明 `Mcu.CPN=STM32H723VET6` 时，另生成 `memory.hpp`，不按 H7 系列或 `Mcu.Name=STM32H723VETx` 通配名称判断。显式选择 WTR-CoreV2.1 Board 时，还会生成 Ethernet 文件并补丁现有 `app.cpp`，详见下文。
+- 所有 `create` 预设在 `.ioc` 中设置 FreeRTOS `init` 任务栈为 **512 words（2 KiB）**、`CHECK_FOR_STACK_OVERFLOW` 为 **Option2**。在 CubeMX 的 FreeRTOS **Tasks and Queues** 与 **Config parameters → Hook function related definitions** 页面可查看和修改；不会改已存在项目的配置。
+- 默认 `UserCode/app.cpp` 提供栈溢出处理。构建时将 FreeRTOS 的 hook 调用接到 `__wrap_vApplicationStackOverflowHook`；命中后保存任务句柄和名称指针到 `stack_overflow_record` 并停在原地。可用调试器在该函数下断点，不在 hook 中打印、分配内存或自动复位。它不负责关闭正在运行的外设，也不保证所有越界都能被检测到。
 - 工具内部维护初始依赖表，默认依赖为 `memory::StaticObject`；仅 WTR-CoreV2.1 Board 另加 `EthernetPHY::DP83822` 与 `EthernetPHY::LwipPlatform`。若环境中存在 `cpkg`，初始化时会静默调用 `cpkg init` 与 `cpkg add --offline <初始依赖列表>`，并在根 `CMakeLists.txt` 中接入 `cmake/wtr_modules.cmake`；随后会询问是否立即执行 `cpkg sync`，在非交互环境（stderr 未连接终端）下跳过询问并提示手动执行。
 - 若环境中缺少 `cpkg`，工具会继续初始化，但需要手动将上述对应预设的初始依赖加入项目。
 - 默认 `.gitignore` 不忽略 `.ld` 链接脚本，忽略 CubeMX 生成的 `cmake/stm32cubemx/`；`cmake/gcc-arm-none-eabi.cmake` 保持跟踪，并在 `init` 时把 C/C++ 的 Debug 优化档由 `-O0 -g3` 改写为 `-O2 -g3`。已有 `.gitignore` 保持不变，只有 `init --force` 才会按新默认规则重写。
@@ -74,6 +76,7 @@ board = "WTR-CoreV2.1"
 - Board 的 `create`、`init` 和 CubeMX 生成后的 `generate` 还会在根 `CMakeLists.txt` 的有效 `add_executable(${CMAKE_PROJECT_NAME})` 后直接插入 CMake 栈补丁块。该块在 CMake 配置阶段将 `LWIP/Target/ethernetif.c` 的 `INTERFACE_THREAD_STACK_SIZE` 设置为 1024 字节；必须恰有一个定义，否则 `FATAL_ERROR`。仅内容变化时写入，并通过 `CMAKE_CONFIGURE_DEPENDS` 跟踪此源文件，CubeMX 重新生成后，下次构建会重新配置并恢复栈大小，无需手改生成的源文件。此行为仅由根 `stm32tool.toml` 的显式 Board 身份启用，普通 MCU 预设不变。
 - `create --skip-init` 仍生成 Board `.ioc`、元数据、链接布局和 CMake 栈补丁块，但跳过 UserCode、依赖、Support、Agent 资产及通用初始化。
 - `--skip-generate-user-code` 同时跳过 `app.cpp`、条件生成的 `memory.hpp`、三个 Board Ethernet 文件及 app 补丁；不跳过 Board 链接布局、CMake 栈补丁块或依赖初始化。
+- `--skip-init` 或 `--skip-generate-user-code` 不生成应用栈溢出处理；`.ioc` 的栈大小和检测选项仍生效，CubeMX 仍会生成自己的空 hook。
 
 ## 检查更新与安装
 

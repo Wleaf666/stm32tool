@@ -68,7 +68,11 @@ fn initialize(args: InitArgs, profile: Profile) -> anyhow::Result<()> {
         Profile::Existing if managed => initializers::init_new_project_cmake()?,
         Profile::Existing => initializers::init_cmake()?,
         Profile::New { vscode } => {
-            scaffold::write(vscode, !args.skip_generate_clang_format)?;
+            scaffold::write(
+                vscode,
+                !args.skip_generate_clang_format,
+                !args.skip_generate_user_code,
+            )?;
             initializers::init_new_project_cmake()?;
         }
     }

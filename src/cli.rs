@@ -31,6 +31,7 @@ pub enum Commands {
     /// 创建新的 STM32 CMake 项目
     ///
     /// 默认初始化为 C++23 工程，并生成 Support、AGENTS.md 和项目内 skills；使用 --skip-init 可跳过初始化。
+    /// CubeMX 预设默认给 Init 任务 512 words 栈并启用 FreeRTOS 栈溢出检测（Option2）。
     /// 交互选择 MCU 或 Board 型号；WTR-CoreV2.1 使用内置板级 IOC。
     /// Board 的 Ethernet linker patch 和 CMake 线程栈修正不受 --skip-init 影响。
     Create(CreateArgs),
