@@ -19,6 +19,7 @@ struct InitContext {
     author: String,
     date: String,
     year: String,
+    with_result: bool,
 }
 
 const USER_CODE_DIRECTORIES: [&str; 1] = ["UserCode"];
@@ -39,17 +40,18 @@ pub(super) fn run_new(args: InitArgs, vscode: bool) -> anyhow::Result<()> {
 fn initialize(args: InitArgs, profile: Profile) -> anyhow::Result<()> {
     debug!(?args, "Running init command");
     let board = Board::load()?;
-    let ctx = init_context();
+    let managed = Path::new(initializers::PROJECT_CMAKE).is_file();
+    let use_project_template = managed || matches!(&profile, Profile::New { .. });
+    let ctx = init_context(use_project_template);
     debug!(?ctx, "Prepared init context");
 
     init_git_repository();
     info!("Generating .gitignore file...");
     generate_gitignore(None, args.force)?;
-    let managed = Path::new(initializers::PROJECT_CMAKE).is_file();
 
     if !args.skip_generate_clang_format {
         info!("Generating .clang-format file");
-        let format = if managed || matches!(&profile, Profile::New { .. }) {
+        let format = if use_project_template {
             scaffold::CLANG_FORMAT
         } else {
             templates::CLANG_FORMAT
@@ -87,13 +89,14 @@ fn initialize(args: InitArgs, profile: Profile) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn init_context() -> InitContext {
+fn init_context(with_result: bool) -> InitContext {
     let now = Local::now();
 
     InitContext {
         author: get_author(),
         date: now.format("%Y-%m-%d").to_string(),
         year: now.format("%Y").to_string(),
+        with_result,
     }
 }
 

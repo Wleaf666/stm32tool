@@ -16,7 +16,7 @@
 ## 生成结果
 
 - `stm32tool create <name>` 默认生成 C++23 的 STM32CubeMX CMake 工程，保留 C11 并启用 `C CXX ASM`。ARM 工具链及其标准库须支持 `std::expected`（验证使用 Arm GNU Toolchain 14.3）。新工程从 `UserCode/` 搜索可编译的 C、C++、汇编源文件，并将该目录的 include 路径限定在固件目标；使用 Ninja 或 Makefile 生成器配置后，在对应构建目录导出 `compile_commands.json`。
-- `Support/` 是独立于 `UserCode/` 与 `Modules/` 的 [固定提交子模块](https://github.com/Wleaf666/stm32-support)。新建时需要访问该仓库；克隆生成的固件仓库后运行 `git submodule update --init --recursive`。CMake 只接入 `result::result`，应用按需 `#include <result/result.hpp>`，不在配置或构建时下载依赖。
+- `Support/` 是独立于 `UserCode/` 与 `Modules/` 的 [固定提交子模块](https://github.com/Wleaf666/stm32-support)。新建时需要访问该仓库；克隆生成的固件仓库后运行 `git submodule update --init --recursive`。CMake 接入 `result::result`；新工程的 `UserCode/app.cpp` 默认包含 `<result/result.hpp>`，并说明如何绑定项目自己的错误类型。配置和构建时不下载此依赖。
 - 工程根写入 `AGENTS.md`、`.agents/skills/`（Matt Pocock v1.3.2，`58af1d77d729`）及接近 rustfmt 的 `.clang-format`；skills 不安装到全局。`--skip-generate-clang-format` 不写格式配置。
 - 已有工程不会因工具升级而迁移。未采用新模板的项目保留直接 `init` 的上游 C++20 默认行为。新模板工程由 `cmake/stm32tool-project.cmake` 标记；`generate` 恢复其通用 CMake 接入，并照旧恢复适用的板级补丁，不拉取依赖或重写 `UserCode/`。
 - `UserCode/` 默认生成 `app.cpp`；仅当项目唯一 `.ioc` 文件声明 `Mcu.CPN=STM32H723VET6` 时，另生成 `memory.hpp`，不按 H7 系列或 `Mcu.Name=STM32H723VETx` 通配名称判断。显式选择 WTR-CoreV2.1 Board 时，还会生成 Ethernet 文件并补丁现有 `app.cpp`，详见下文。
