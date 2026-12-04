@@ -64,8 +64,8 @@ description: Use when operating the stm32tool CLI to create, initialize, regener
 ### Troubleshoot
 
 - Add `-v` to any command when you need external command stdout and stderr.
-- If `cpkg` is missing, explain that initialization still succeeds but the initial dependencies must be added manually: `memory::StaticObject` for every preset, plus `EthernetPHY::DP83822` and `EthernetPHY::LwipPlatform` only for WTR-CoreV2.1 Board.
-- If cpkg is available, note that init asks whether to run cpkg sync; when the user declines or stderr is not a terminal, tell them to run cpkg sync manually.
+- If `my_cpkg` is missing, explain that initialization skips driver dependency setup; see [prerequisites](references/prerequisites.md) for the fork installation and initial packages.
+- With `my_cpkg` on `PATH`, initialization prompts to run `my_cpkg sync` (default yes). When it is declined or there is no terminal, tell the user to run `my_cpkg sync` manually.
 - If `update` fails with a checksum or missing-digest error, tell the user the release asset could not be verified and to install manually rather than retrying blindly.
 - If `generate` or `init` fails because `.ioc` discovery is ambiguous, report that zero or multiple `.ioc` files are present and resolve that first.
 - If `UserCode/memory.hpp` is missing on an STM32H723VET6 project, confirm the `.ioc` contains `Mcu.CPN=STM32H723VET6`, that `--skip-generate-user-code` was not used, and that `--force` is needed to overwrite an outdated file.
@@ -78,4 +78,4 @@ description: Use when operating the stm32tool CLI to create, initialize, regener
 - State which command you ran and from which directory.
 - Call out whether the run created or modified `.gitignore`, `.clang-format`, `UserCode/app.cpp`, `UserCode/memory.hpp`, `UserCode/eth/`, `stm32tool.toml`, `STM32H723xx_FLASH.ld`, `CMakeLists.txt`, `cmake/gcc-arm-none-eabi.cmake`, or `cmake/wtr_modules.cmake`.
 - Report the selected MCU or Board, effective C++ standard, and applied build, dependency, and template changes. Do not equate successful generation with hardware validation.
-- Mention any follow-up step the user still needs to do, especially `cpkg sync`, fixing environment variables, or restarting a shell after installation.
+- Mention any next step the user still needs to do, especially `my_cpkg sync`, fixing environment variables, or restarting a shell after installation.

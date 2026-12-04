@@ -23,7 +23,7 @@
 stm32tool create MyCore
 # Select WTR-CoreV2.1 (Board); init runs by default
 cd MyCore
-cpkg sync          # If not already run during init
+my_cpkg sync       # If not already run during init
 stm32tool generate # After editing the .ioc
 ```
 

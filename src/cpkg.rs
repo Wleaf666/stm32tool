@@ -7,8 +7,9 @@ use std::io::{self, IsTerminal};
 use std::process::Command;
 use tracing::{debug, info, warn};
 
+const CPKG: &str = "my_cpkg";
 const SYNC_HINT: &str =
-    "Please run `cpkg sync` manually to finish project dependency synchronization.";
+    "Please run `my_cpkg sync` manually to finish project dependency synchronization.";
 
 /// Direct dependencies every freshly initialized project starts with.
 ///
@@ -33,7 +34,7 @@ pub fn bootstrap_project(force: bool, board: Option<Board>) -> anyhow::Result<()
     let dependencies = initial_dependencies(board);
     if !is_available() {
         warn!(
-            "cpkg is not available in PATH; please add the initial dependencies to the project manually: {}.",
+            "{CPKG} is not available in PATH; please add the initial dependencies to the project manually: {}.",
             dependencies.join(", ")
         );
         return Ok(());
@@ -53,11 +54,11 @@ pub fn bootstrap_project(force: bool, board: Option<Board>) -> anyhow::Result<()
         project_name,
         ioc_file = %ioc_file.display(),
         force,
-        "Preparing cpkg bootstrap"
+        "Preparing my_cpkg bootstrap"
     );
 
-    info!("Initializing cpkg project metadata");
-    let mut init_command = Command::new("cpkg");
+    info!("Initializing {CPKG} project metadata");
+    let mut init_command = Command::new(CPKG);
     init_command.arg("init");
     if force {
         init_command.arg("--force");
@@ -67,7 +68,7 @@ pub fn bootstrap_project(force: bool, board: Option<Board>) -> anyhow::Result<()
         .arg(&project_name)
         .arg("--ioc")
         .arg(&ioc_arg);
-    run_command(init_command, "cpkg init")?;
+    run_command(init_command, "my_cpkg init")?;
 
     add_initial_dependencies(dependencies)?;
 
@@ -78,22 +79,22 @@ pub fn bootstrap_project(force: bool, board: Option<Board>) -> anyhow::Result<()
 
 /// Records the selected direct dependencies without network access.
 ///
-/// Offline mode still updates `wtrproject.toml`; a later online `cpkg sync`
+/// Offline mode still updates `wtrproject.toml`; a later online `my_cpkg sync`
 /// fetches anything that is not already cached.
 fn add_initial_dependencies(dependencies: &[&str]) -> anyhow::Result<()> {
     let dependency_names = dependencies.join(" ");
-    info!("Adding initial cpkg dependencies in offline mode: {dependency_names}");
-    let mut command = Command::new("cpkg");
+    info!("Adding initial {CPKG} dependencies in offline mode: {dependency_names}");
+    let mut command = Command::new(CPKG);
     command.arg("add").arg("--offline").args(dependencies);
     run_command(
         command,
         &format!(
-            "cpkg add --offline {dependency_names}（若本地或缓存索引不可用，则不支持离线完成）"
+            "{CPKG} add --offline {dependency_names}（若本地或缓存索引不可用，则不支持离线完成）"
         ),
     )
 }
 
-/// Asks whether to run `cpkg sync` right away.
+/// Asks whether to run `my_cpkg sync` right away.
 ///
 /// The terminal check is mandatory, not cosmetic: `console`'s `Term::read_key`
 /// returns `Key::Unknown` forever when the prompt target is not a tty, and
@@ -101,41 +102,41 @@ fn add_initial_dependencies(dependencies: &[&str]) -> anyhow::Result<()> {
 /// redirected stderr would spin instead of failing.
 fn offer_sync() {
     if !io::stderr().is_terminal() {
-        debug!("Skipping cpkg sync prompt: stderr is not a terminal");
+        debug!("Skipping {CPKG} sync prompt: stderr is not a terminal");
         warn!("{SYNC_HINT}");
         return;
     }
 
     let confirmed = Confirm::new()
         .with_prompt(
-            "Run `cpkg sync` now to download dependencies and generate cmake/wtr_modules.cmake?",
+            "Run `my_cpkg sync` now to download dependencies and generate cmake/wtr_modules.cmake?",
         )
         .default(true)
         .interact()
         .unwrap_or(false);
 
     if !confirmed {
-        info!("cpkg sync skipped");
+        info!("{CPKG} sync skipped");
         warn!("{SYNC_HINT}");
         return;
     }
 
-    info!("Synchronizing cpkg dependencies (network access may be required)");
-    let mut command = Command::new("cpkg");
+    info!("Synchronizing {CPKG} dependencies (network access may be required)");
+    let mut command = Command::new(CPKG);
     command.arg("sync");
 
-    match command_status_live(command, "cpkg sync") {
-        Ok(status) if status.success() => info!("cpkg sync finished"),
-        Ok(status) => warn!("cpkg sync failed with status: {status}; {SYNC_HINT}"),
-        Err(error) => warn!("Failed to execute cpkg sync: {error}; {SYNC_HINT}"),
+    match command_status_live(command, "my_cpkg sync") {
+        Ok(status) if status.success() => info!("{CPKG} sync finished"),
+        Ok(status) => warn!("{CPKG} sync failed with status: {status}; {SYNC_HINT}"),
+        Err(error) => warn!("Failed to execute {CPKG} sync: {error}; {SYNC_HINT}"),
     }
 }
 
 fn is_available() -> bool {
-    let mut command = Command::new("cpkg");
+    let mut command = Command::new(CPKG);
     command.arg("--version");
 
-    command_status(command, "cpkg --version").is_ok_and(|status| status.success())
+    command_status(command, "my_cpkg --version").is_ok_and(|status| status.success())
 }
 
 fn run_command(command: Command, label: &str) -> anyhow::Result<()> {

@@ -26,12 +26,14 @@ pub enum Commands {
     ///
     /// 默认启用 C++20，生成 CMake 配置时输出兼容性警告；默认 .gitignore 保留 .ld 链接脚本。
     /// WTR-CoreV2.1 Board 项目另应用专属 Ethernet 文件、app/linker patch、CMake 线程栈修正和默认依赖。
+    /// 在 PATH 中查找 my_cpkg 以初始化和同步驱动依赖，不调用上游 cpkg。
     Init(InitArgs),
 
     /// 创建新的 STM32 CMake 项目
     ///
     /// 默认初始化为 C++23 工程，并生成 Support、AGENTS.md 和项目内 skills；使用 --skip-init 可跳过初始化。
     /// CubeMX 预设默认给 Init 任务 512 words 栈并启用 FreeRTOS 栈溢出检测（Option2）。
+    /// 默认初始化使用 my_cpkg 管理驱动依赖。
     /// 交互选择 MCU 或 Board 型号；WTR-CoreV2.1 使用内置板级 IOC。
     /// Board 的 Ethernet linker patch 和 CMake 线程栈修正不受 --skip-init 影响。
     Create(CreateArgs),

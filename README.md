@@ -22,8 +22,8 @@
 - `UserCode/` 默认生成 `app.cpp`；仅当项目唯一 `.ioc` 文件声明 `Mcu.CPN=STM32H723VET6` 时，另生成 `memory.hpp`，不按 H7 系列或 `Mcu.Name=STM32H723VETx` 通配名称判断。显式选择 WTR-CoreV2.1 Board 时，还会生成 Ethernet 文件并补丁现有 `app.cpp`，详见下文。
 - 所有 `create` 预设在 `.ioc` 中设置 FreeRTOS `init` 任务栈为 **512 words（2 KiB）**、`CHECK_FOR_STACK_OVERFLOW` 为 **Option2**。在 CubeMX 的 FreeRTOS **Tasks and Queues** 与 **Config parameters → Hook function related definitions** 页面可查看和修改；不会改已存在项目的配置。
 - 默认 `UserCode/app.cpp` 提供栈溢出处理。构建时将 FreeRTOS 的 hook 调用接到 `__wrap_vApplicationStackOverflowHook`；命中后保存任务句柄和名称指针到 `stack_overflow_record` 并停在原地。可用调试器在该函数下断点，不在 hook 中打印、分配内存或自动复位。它不负责关闭正在运行的外设，也不保证所有越界都能被检测到。
-- 工具内部维护初始依赖表，默认依赖为 `memory::StaticObject`；仅 WTR-CoreV2.1 Board 另加 `EthernetPHY::DP83822` 与 `EthernetPHY::LwipPlatform`。若环境中存在 `cpkg`，初始化时会静默调用 `cpkg init` 与 `cpkg add --offline <初始依赖列表>`，并在根 `CMakeLists.txt` 中接入 `cmake/wtr_modules.cmake`；随后会询问是否立即执行 `cpkg sync`，在非交互环境（stderr 未连接终端）下跳过询问并提示手动执行。
-- 若环境中缺少 `cpkg`，工具会继续初始化，但需要手动将上述对应预设的初始依赖加入项目。
+- 工具内部维护初始依赖表，默认依赖为 `memory::StaticObject`；仅 WTR-CoreV2.1 Board 额外加入 `EthernetPHY::DP83822` 和 `EthernetPHY::LwipPlatform`。从 [Wleaf666/cpkg Releases](https://github.com/Wleaf666/cpkg/releases/latest) 安装 fork 二进制，并以 `my_cpkg`（Windows 为 `my_cpkg.exe`）放入 `PATH`。初始化依次运行 `my_cpkg init` 和 `my_cpkg add --offline <初始依赖列表>`，再询问是否运行 `my_cpkg sync`（默认选是）；非交互环境提示手动同步。
+- 缺少 `my_cpkg` 时跳过依赖初始化并提示，不回退到上游 `cpkg`。同步生成的 `cmake/wtr_modules.cmake` 由工程 CMake 接入。
 - 默认 `.gitignore` 不忽略 `.ld` 链接脚本，忽略 CubeMX 生成的 `cmake/stm32cubemx/`；`cmake/gcc-arm-none-eabi.cmake` 保持跟踪，并在 `init` 时把 C/C++ 的 Debug 优化档由 `-O0 -g3` 改写为 `-O2 -g3`。已有 `.gitignore` 保持不变，只有 `init --force` 才会按新默认规则重写。
 
 ### VS Code（可选）
@@ -59,7 +59,7 @@ Choose MCU or Board
 stm32tool create MyCore
 # 在交互列表中选择 WTR-CoreV2.1 (Board)，默认继续执行 init
 cd MyCore
-cpkg sync                 # 若 init 中未执行同步
+my_cpkg sync              # 若 init 中未执行同步
 stm32tool generate        # 修改 .ioc 后重新生成
 ```
 

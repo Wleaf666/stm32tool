@@ -31,7 +31,7 @@
 ## Optional Tools
 
 - `git` is required for the default new-project workflow to fetch and pin `Support/`. After cloning a generated firmware project, initialize submodules before configuring CMake. Existing `init` still uses Git for repository initialization and the initial commit attempt.
-- `cpkg` is optional:
+- `my_cpkg` is optional. Put the [fork release binary](https://github.com/Wleaf666/cpkg/releases/latest) on `PATH` under that name (`my_cpkg.exe` on Windows):
   - Initial dependencies are `memory::StaticObject` for all presets, plus `EthernetPHY::DP83822` and `EthernetPHY::LwipPlatform` only for WTR-CoreV2.1 Board.
-  - When present, `init` runs `cpkg init` and `cpkg add --offline` for those dependencies, then asks whether to run `cpkg sync` (the prompt is skipped when stderr is not a terminal).
-  - When absent, `init` still succeeds, but the corresponding initial dependencies must be integrated manually.
+  - When present, `init` runs `my_cpkg init` and `my_cpkg add --offline`, then asks whether to run `my_cpkg sync` (no prompt when stderr is not a terminal).
+  - When absent, initialization skips package bootstrap without falling back to upstream `cpkg`; add the listed dependencies manually.
