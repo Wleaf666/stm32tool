@@ -9,6 +9,13 @@ pub mod boards {
 }
 
 pub mod cubemx_scripts {
+    pub const GENERATE_SAVED_IOC: &str = include_str!("configs/stm32cubemx/scripts/generate.tmpl");
+
+    pub mod stm32f103c8t6 {
+        pub const BOOTSTRAP: &str =
+            include_str!("configs/stm32cubemx/scripts/stm32f103c8t6/bootstrap.tmpl");
+    }
+
     pub mod stm32f407vetx {
         pub const BOOTSTRAP: &str =
             include_str!("configs/stm32cubemx/scripts/stm32f407vetx/bootstrap.tmpl");
@@ -19,8 +26,6 @@ pub mod cubemx_scripts {
     pub mod stm32g474cbtx {
         pub const BOOTSTRAP: &str =
             include_str!("configs/stm32cubemx/scripts/stm32g474cbtx/bootstrap.tmpl");
-        pub const GENERATE: &str =
-            include_str!("configs/stm32cubemx/scripts/stm32g474cbtx/generate.tmpl");
     }
 
     pub mod stm32h723vetx {

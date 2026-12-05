@@ -36,7 +36,8 @@ pub enum Commands {
     /// 默认初始化为 C++23 工程，并生成 Support、AGENTS.md 和项目内 skills；使用 --skip-init 可跳过初始化。
     /// CubeMX 预设默认给 Init 任务 512 words 栈并启用 FreeRTOS 栈溢出检测（Option2）。
     /// 默认初始化使用 my_cpkg 管理驱动依赖。
-    /// 交互选择 MCU 或 Board 型号；WTR-CoreV2.1 使用内置板级 IOC。
+    /// 可选择 STM32F103C8T6、F407、G474、H723 或 WTR-CoreV2.1 Board。
+    /// 普通 MCU 预设只生成 Init 应用任务；WTR-CoreV2.1 保留用于初始化 lwIP 的 defaultTask。
     /// Board 的 Ethernet linker patch 和 CMake 线程栈修正不受 --skip-init 影响。
     Create(CreateArgs),
 

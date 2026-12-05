@@ -16,7 +16,7 @@
 ## Project Layout Expectations
 
 - `init` and `generate` expect exactly one `.ioc` file in the current working directory.
-- `create` creates a new project directory and asks the user to choose an MCU preset or the fourth peer option `WTR-CoreV2.1 (Board)` interactively; use a TTY.
+- `create` asks the user to choose an MCU preset or `WTR-CoreV2.1 (Board)` in a TTY. The STM32F103C8T6 preset assumes an external 8 MHz crystal and reserves TIM4 for the HAL tick.
 - Generated application code lives in `UserCode/`; `UserCode/memory.hpp` is generated only when the `.ioc` declares exactly `Mcu.CPN=STM32H723VET6`. Board initialization additionally writes `UserCode/eth/{msp.cpp,eth.cpp,eth.hpp}` and patches the existing app for Ethernet initialization and EXTI dispatch, unless `--skip-generate-user-code` is used.
 - Generated HAL and middleware output should be treated as regenerated assets, not primary edit targets.
 - Keep `.ld` linker scripts tracked: the default `.gitignore` does not ignore them. `cmake/stm32cubemx/` is ignored, while `cmake/gcc-arm-none-eabi.cmake` stays tracked.

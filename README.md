@@ -21,6 +21,7 @@
 - 已有工程不会因工具升级而迁移。未采用新模板的项目保留直接 `init` 的上游 C++20 默认行为。新模板工程由 `cmake/stm32tool-project.cmake` 标记；`generate` 恢复其通用 CMake 接入，并照旧恢复适用的板级补丁，不拉取依赖或重写 `UserCode/`。
 - `UserCode/` 默认生成 `app.cpp`；仅当项目唯一 `.ioc` 文件声明 `Mcu.CPN=STM32H723VET6` 时，另生成 `memory.hpp`，不按 H7 系列或 `Mcu.Name=STM32H723VETx` 通配名称判断。显式选择 WTR-CoreV2.1 Board 时，还会生成 Ethernet 文件并补丁现有 `app.cpp`，详见下文。
 - 所有 `create` 预设在 `.ioc` 中设置 FreeRTOS `init` 任务栈为 **512 words（2 KiB）**、`CHECK_FOR_STACK_OVERFLOW` 为 **Option2**。在 CubeMX 的 FreeRTOS **Tasks and Queues** 与 **Config parameters → Hook function related definitions** 页面可查看和修改；不会改已存在项目的配置。
+- 普通 MCU 预设只创建 `Init`，不创建示例 `defaultTask`；WTR-CoreV2.1 继续用 `defaultTask` 初始化 lwIP。
 - 默认 `UserCode/app.cpp` 提供栈溢出处理。构建时将 FreeRTOS 的 hook 调用接到 `__wrap_vApplicationStackOverflowHook`；命中后保存任务句柄和名称指针到 `stack_overflow_record` 并停在原地。可用调试器在该函数下断点，不在 hook 中打印、分配内存或自动复位。它不负责关闭正在运行的外设，也不保证所有越界都能被检测到。
 - 工具内部维护初始依赖表，默认依赖为 `memory::StaticObject`；仅 WTR-CoreV2.1 Board 额外加入 `EthernetPHY::DP83822` 和 `EthernetPHY::LwipPlatform`。从 [Wleaf666/cpkg Releases](https://github.com/Wleaf666/cpkg/releases/latest) 安装 fork 二进制，并以 `my_cpkg`（Windows 为 `my_cpkg.exe`）放入 `PATH`。初始化依次运行 `my_cpkg init` 和 `my_cpkg add --offline <初始依赖列表>`，再询问是否运行 `my_cpkg sync`（默认选是）；非交互环境提示手动同步。
 - 缺少 `my_cpkg` 时跳过依赖初始化并提示，不回退到上游 `cpkg`。同步生成的 `cmake/wtr_modules.cmake` 由工程 CMake 接入。
@@ -41,19 +42,24 @@
 - 头文件按 STM32H723VET6 使用的 `STM32H723xx_FLASH.ld` section 名称生成；生成此头文件本身不修改链接脚本。下述 WTR-CoreV2.1 Board 有独立的链接布局补丁，普通 MCU 预设不应用该补丁。
 - 模板注释保留 `.data/.bss` 位于 DTCMRAM 的使用场景；仓库当前 H723 内存配置将 `RAM` 标为默认数据区，实际放置应以项目链接脚本为准。
 
+### STM32F103C8T6
+
+使用板载 **8 MHz 外部晶振**，PLL ×9 得到 72 MHz SYSCLK，APB1 为 36 MHz。开启 SWD；TIM4 提供 HAL 的 1 ms 时基，FreeRTOS 使用 SysTick。该芯片没有 FPU，FreeRTOS heap 配置为 6144 B。型号、时钟、时基与 RTOS 参数都由 CubeMX 从 `.ioc` 读取。
+
 ### WTR-CoreV2.1 Board
 
-交互选择示例（Board 与三个 MCU 预设同级，不属于 STM32H723VETx 子菜单）：
+交互选择示例（Board 与普通 MCU 预设同级）：
 
 ```text
 Choose MCU or Board
+  STM32F103C8T6
   STM32F407VETx
   STM32G474CBTx
   STM32H723VETx
 > WTR-CoreV2.1 (Board)
 ```
 
-`create` 在 MCU 预设之外提供第四个同级选项 `WTR-CoreV2.1 (Board)`。普通使用方式：
+`create` 在普通 MCU 预设之外提供 `WTR-CoreV2.1 (Board)` 选项。使用方式：
 
 ```sh
 stm32tool create MyCore

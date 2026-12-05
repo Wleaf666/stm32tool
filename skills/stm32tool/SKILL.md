@@ -21,7 +21,7 @@ description: Use when operating the stm32tool CLI to create, initialize, regener
 ### Create A New Project
 
 - Use `stm32tool create <PROJECT_NAME>` when the project directory does not exist yet.
-- Expect an interactive peer selection prompt with MCU presets and a fourth option, `WTR-CoreV2.1 (Board)`. Use a TTY when driving this command from an agent session.
+- Expect an interactive prompt with ordinary MCU presets and `WTR-CoreV2.1 (Board)` at the same level. Use a TTY when driving this command from an agent session.
 - `create` initializes the new C++23 template by default, including pinned `Support/`, `AGENTS.md`, and project-local skills. Add `--vscode` for optional shared editor integration.
 - Add `--skip-init` to omit the new template and dependency initialization. For the Board output that still gets generated, see [command recipes](references/command-recipes.md).
 - `--run-init` is kept only for compatibility with older scripts; passing it logs a warning that the behavior is already the default, and behaves the same as omitting it.

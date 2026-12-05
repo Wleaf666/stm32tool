@@ -1,0 +1,23 @@
+load STM32F103C8Tx
+set mode RCC "HSE-External-Oscillator"
+set mode SYS "Serial Wire"
+# TIM4 serves the HAL timebase; FreeRTOS uses SysTick.
+set mode SYS "TIM4"
+project couplefilesbyip 1
+project toolchain "CMake"
+SetStructure Advanced
+SetCopyLibrary "copy only"
+
+# HSE 8 MHz -> PLL x9 -> SYSCLK 72 MHz; APB1 runs at 36 MHz.
+set ip parameters RCC HSE_VALUE 8000000
+clock set PLLSource 1
+clock set PLLMUL 9
+clock set SysClkSource 2
+clock set APB1CLKDivider 2
+
+set mode FreeRTOS CMSIS_V2
+set ip parameters FreeRTOS configCHECK_FOR_STACK_OVERFLOW 2
+set ip parameters FreeRTOS configTOTAL_HEAP_SIZE 6144
+set ip parameters FreeRTOS Tasks01 "init,55,512,Init,As external,NULL,Dynamic,NULL,NULL"
+config saveas {ioc_file_path}
+exit
